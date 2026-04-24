@@ -13,6 +13,11 @@ from core import ConfigManager
 from gui.widgets import ConfigEditorWidget
 
 
+class GlobalState:
+    root_directory: Optional[str] = None
+    pid_file_path: Optional[str] = None
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -42,25 +47,14 @@ class MainWindow(QMainWindow):
         welcome_frame = QFrame()
         welcome_frame.setStyleSheet("background-color: #f0f0f0;")
         welcome_layout = QVBoxLayout(welcome_frame)
-        welcome_layout.setSpacing(20)
-        welcome_layout.setContentsMargins(40, 40, 40, 40)
-
-        welcome_label = QLabel("配置文件编辑器")
-        welcome_label.setFont(QFont("Microsoft YaHei", 20, QFont.Weight.Bold))
-        welcome_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        welcome_layout.addWidget(welcome_label)
-
-        subtitle_label = QLabel("支持 INI 和 JSON 格式的配置文件")
-        subtitle_label.setFont(QFont("Microsoft YaHei", 12))
-        subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        subtitle_label.setStyleSheet("color: #666666;")
-        welcome_layout.addWidget(subtitle_label)
+        welcome_layout.setSpacing(0)
+        welcome_layout.setContentsMargins(20, 20, 20, 20)
 
         btn_layout = QHBoxLayout()
-        btn_layout.addStretch()
+        btn_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
-        self.open_btn = QPushButton("打开配置文件")
-        self.open_btn.setMinimumSize(200, 45)
+        self.open_btn = QPushButton("PID修改")
+        self.open_btn.setMinimumSize(120, 45)
         self.open_btn.setFont(QFont("Microsoft YaHei", 11))
         self.open_btn.setStyleSheet("""
             QPushButton {
@@ -73,7 +67,7 @@ class MainWindow(QMainWindow):
                 background-color: #45a049;
             }
         """)
-        self.open_btn.clicked.connect(self._open_file)
+        self.open_btn.clicked.connect(self._on_pid_modify_clicked)
         btn_layout.addWidget(self.open_btn)
 
         btn_layout.addStretch()
@@ -135,11 +129,29 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         toolbar.setStyleSheet("QToolBar { padding: 5px; }")
 
-        toolbar.addAction(self.open_action)
+        self.root_dir_action = QAction("根目录", self)
+        self.root_dir_action.triggered.connect(self._select_root_directory)
+        toolbar.addAction(self.root_dir_action)
+
         toolbar.addSeparator()
-        toolbar.addAction(self.save_action)
+
+        self.pid_select_action = QAction("PID选择", self)
+        self.pid_select_action.triggered.connect(self._select_pid_file)
+        toolbar.addAction(self.pid_select_action)
+
         toolbar.addSeparator()
-        toolbar.addAction(self.close_action)
+
+        self.save_action_toolbar = QAction("保存", self)
+        self.save_action_toolbar.setShortcut("Ctrl+S")
+        self.save_action_toolbar.triggered.connect(self._save_file)
+        toolbar.addAction(self.save_action_toolbar)
+
+        toolbar.addSeparator()
+
+        self.close_action_toolbar = QAction("关闭", self)
+        self.close_action_toolbar.setShortcut("Ctrl+W")
+        self.close_action_toolbar.triggered.connect(self._close_file)
+        toolbar.addAction(self.close_action_toolbar)
 
     def _setup_status_bar(self):
         status_bar = self.statusBar()
@@ -161,6 +173,17 @@ class MainWindow(QMainWindow):
         self.save_action.setEnabled(has_file and self._is_modified)
         self.save_as_action.setEnabled(has_file)
         self.close_action.setEnabled(has_file)
+
+        if not has_file:
+            self.root_dir_action.setVisible(True)
+            self.pid_select_action.setVisible(True)
+            self.save_action_toolbar.setVisible(False)
+            self.close_action_toolbar.setVisible(False)
+        else:
+            self.root_dir_action.setVisible(False)
+            self.pid_select_action.setVisible(False)
+            self.save_action_toolbar.setVisible(True)
+            self.close_action_toolbar.setVisible(True)
 
         if has_file:
             file_name = Path(self._config_manager.current_file).name
@@ -330,3 +353,66 @@ class MainWindow(QMainWindow):
                 return
 
         event.accept()
+
+    def _select_root_directory(self):
+        dir_path = QFileDialog.getExistingDirectory(
+            self,
+            "选择根目录",
+            "",
+            QFileDialog.Option.ShowDirsOnly
+        )
+
+        if not dir_path:
+            return
+
+        GlobalState.root_directory = dir_path
+        self.statusBar().showMessage(f"已设置根目录: {dir_path}")
+
+    def _select_pid_file(self):
+        start_dir = ""
+        if GlobalState.root_directory:
+            dsconfig_path = Path(GlobalState.root_directory) / "platform" / "platform" / "dsconfig"
+            if dsconfig_path.exists():
+                start_dir = str(dsconfig_path)
+            else:
+                start_dir = GlobalState.root_directory
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "选择PID文件",
+            start_dir,
+            "配置文件 (*.ini *.json);;INI文件 (*.ini);;JSON文件 (*.json);;所有文件 (*.*)"
+        )
+
+        if not file_path:
+            return
+
+        GlobalState.pid_file_path = file_path
+        self.statusBar().showMessage(f"已选择PID文件: {file_path}")
+
+    def _on_pid_modify_clicked(self):
+        if GlobalState.pid_file_path:
+            if self._is_modified:
+                if not self._confirm_save_changes():
+                    return
+
+            try:
+                self._config_manager.load_file(GlobalState.pid_file_path)
+                self.editor_widget.set_data(self._config_manager.get_all_data())
+                self._is_modified = False
+                self._update_ui_state()
+                self.statusBar().showMessage(f"已打开: {GlobalState.pid_file_path}")
+            except Exception as e:
+                QMessageBox.critical(
+                    self,
+                    "打开文件失败",
+                    f"无法打开文件:\n{str(e)}",
+                    QMessageBox.StandardButton.Ok
+                )
+        else:
+            QMessageBox.information(
+                self,
+                "提示",
+                "请先通过工具栏的\"PID选择\"按钮选择一个PID文件",
+                QMessageBox.StandardButton.Ok
+            )
