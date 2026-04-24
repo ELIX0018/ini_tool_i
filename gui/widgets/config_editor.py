@@ -31,7 +31,7 @@ class ConfigEditorWidget(QWidget):
         selection_layout.setContentsMargins(15, 15, 15, 15)
 
         section_label = QLabel("选择Option:")
-        section_label.setFont(QFont("", 10, QFont.Weight.Bold))
+        section_label.setFont(QFont("Microsoft YaHei", 10, QFont.Weight.Bold))
         selection_layout.addWidget(section_label)
 
         self.section_combo = QComboBox()
@@ -48,7 +48,7 @@ class ConfigEditorWidget(QWidget):
         editor_layout.setContentsMargins(15, 15, 15, 15)
 
         kv_label = QLabel("键值对:")
-        kv_label.setFont(QFont("", 10, QFont.Weight.Bold))
+        kv_label.setFont(QFont("Microsoft YaHei", 10, QFont.Weight.Bold))
         editor_layout.addWidget(kv_label)
 
         self.table_widget = QTableWidget()
