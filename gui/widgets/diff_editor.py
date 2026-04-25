@@ -62,6 +62,8 @@ class DiffEditorWidget(QWidget):
         self._comparison_results: List[LineComparisonResult] = []
         self._left_modified: bool = False
         self._right_modified: bool = False
+        self._is_updating_highlight: bool = False
+        self._is_syncing_scroll: bool = False
         
         self._setup_ui()
         self._connect_signals()
@@ -208,16 +210,30 @@ class DiffEditorWidget(QWidget):
         )
 
     def _sync_scroll(self, value: int, source: str):
-        if source == 'left':
-            self._right_text_edit.verticalScrollBar().setValue(value)
-        else:
-            self._left_text_edit.verticalScrollBar().setValue(value)
+        if self._is_syncing_scroll:
+            return
+        
+        self._is_syncing_scroll = True
+        try:
+            if source == 'left':
+                self._right_text_edit.verticalScrollBar().setValue(value)
+            else:
+                self._left_text_edit.verticalScrollBar().setValue(value)
+        finally:
+            self._is_syncing_scroll = False
 
     def _sync_horizontal_scroll(self, value: int, source: str):
-        if source == 'left':
-            self._right_text_edit.horizontalScrollBar().setValue(value)
-        else:
-            self._left_text_edit.horizontalScrollBar().setValue(value)
+        if self._is_syncing_scroll:
+            return
+        
+        self._is_syncing_scroll = True
+        try:
+            if source == 'left':
+                self._right_text_edit.horizontalScrollBar().setValue(value)
+            else:
+                self._left_text_edit.horizontalScrollBar().setValue(value)
+        finally:
+            self._is_syncing_scroll = False
 
     def set_files(self, left_path: str, right_path: str):
         self._left_file_path = left_path
@@ -249,6 +265,9 @@ class DiffEditorWidget(QWidget):
             )
 
     def _on_content_changed(self):
+        if self._is_updating_highlight:
+            return
+
         self._left_modified = self._left_text_edit.is_modified()
         self._right_modified = self._right_text_edit.is_modified()
 
@@ -267,70 +286,75 @@ class DiffEditorWidget(QWidget):
         self._apply_highlighting()
 
     def _apply_highlighting(self):
-        left_document = self._left_text_edit.document()
-        right_document = self._right_text_edit.document()
+        self._is_updating_highlight = True
+        
+        try:
+            left_document = self._left_text_edit.document()
+            right_document = self._right_text_edit.document()
 
-        left_cursor = QTextCursor(left_document)
-        right_cursor = QTextCursor(right_document)
+            left_cursor = QTextCursor(left_document)
+            right_cursor = QTextCursor(right_document)
 
-        left_cursor.select(QTextCursor.SelectionType.Document)
-        left_cursor.setCharFormat(QTextCharFormat())
-        right_cursor.select(QTextCursor.SelectionType.Document)
-        right_cursor.setCharFormat(QTextCharFormat())
+            left_cursor.select(QTextCursor.SelectionType.Document)
+            left_cursor.setCharFormat(QTextCharFormat())
+            right_cursor.select(QTextCursor.SelectionType.Document)
+            right_cursor.setCharFormat(QTextCharFormat())
 
-        diff_format = QTextCharFormat()
-        diff_format.setForeground(QColor("#FF0000"))
-        diff_format.setFontWeight(QFont.Weight.Bold)
+            diff_format = QTextCharFormat()
+            diff_format.setForeground(QColor("#FF0000"))
+            diff_format.setFontWeight(QFont.Weight.Bold)
 
-        for result in self._comparison_results:
-            line_num = result.line_number - 1
+            for result in self._comparison_results:
+                line_num = result.line_number - 1
 
-            if result.is_different:
-                left_block = left_document.findBlockByLineNumber(line_num)
-                if left_block.isValid():
-                    left_cursor.setPosition(left_block.position())
-                    left_cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
-                    
-                    block_format = left_cursor.blockFormat()
-                    current_left = self._left_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._left_text_edit.toPlainText().splitlines()) else ""
-                    current_right = self._right_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._right_text_edit.toPlainText().splitlines()) else ""
-                    
-                    if current_left == current_right:
-                        block_format.setBackground(QColor("#E8F5E9"))
-                    else:
-                        block_format.setBackground(QColor("#FFEBEE"))
-                    left_cursor.mergeBlockFormat(block_format)
+                if result.is_different:
+                    left_block = left_document.findBlockByLineNumber(line_num)
+                    if left_block.isValid():
+                        left_cursor.setPosition(left_block.position())
+                        left_cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
+                        
+                        block_format = left_cursor.blockFormat()
+                        current_left = self._left_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._left_text_edit.toPlainText().splitlines()) else ""
+                        current_right = self._right_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._right_text_edit.toPlainText().splitlines()) else ""
+                        
+                        if current_left == current_right:
+                            block_format.setBackground(QColor("#E8F5E9"))
+                        else:
+                            block_format.setBackground(QColor("#FFEBEE"))
+                        left_cursor.mergeBlockFormat(block_format)
 
-                    for start, length in result.left_differences:
-                        if start < len(result.left_content):
-                            actual_length = min(length, len(result.left_content) - start)
-                            char_cursor = QTextCursor(left_block)
-                            char_cursor.setPosition(left_block.position() + start)
-                            char_cursor.setPosition(left_block.position() + start + actual_length, QTextCursor.MoveMode.KeepAnchor)
-                            char_cursor.mergeCharFormat(diff_format)
+                        for start, length in result.left_differences:
+                            if start < len(result.left_content):
+                                actual_length = min(length, len(result.left_content) - start)
+                                char_cursor = QTextCursor(left_block)
+                                char_cursor.setPosition(left_block.position() + start)
+                                char_cursor.setPosition(left_block.position() + start + actual_length, QTextCursor.MoveMode.KeepAnchor)
+                                char_cursor.mergeCharFormat(diff_format)
 
-                right_block = right_document.findBlockByLineNumber(line_num)
-                if right_block.isValid():
-                    right_cursor.setPosition(right_block.position())
-                    right_cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
-                    
-                    block_format = right_cursor.blockFormat()
-                    current_left = self._left_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._left_text_edit.toPlainText().splitlines()) else ""
-                    current_right = self._right_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._right_text_edit.toPlainText().splitlines()) else ""
-                    
-                    if current_left == current_right:
-                        block_format.setBackground(QColor("#E8F5E9"))
-                    else:
-                        block_format.setBackground(QColor("#FFEBEE"))
-                    right_cursor.mergeBlockFormat(block_format)
+                    right_block = right_document.findBlockByLineNumber(line_num)
+                    if right_block.isValid():
+                        right_cursor.setPosition(right_block.position())
+                        right_cursor.select(QTextCursor.SelectionType.BlockUnderCursor)
+                        
+                        block_format = right_cursor.blockFormat()
+                        current_left = self._left_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._left_text_edit.toPlainText().splitlines()) else ""
+                        current_right = self._right_text_edit.toPlainText().splitlines()[line_num] if line_num < len(self._right_text_edit.toPlainText().splitlines()) else ""
+                        
+                        if current_left == current_right:
+                            block_format.setBackground(QColor("#E8F5E9"))
+                        else:
+                            block_format.setBackground(QColor("#FFEBEE"))
+                        right_cursor.mergeBlockFormat(block_format)
 
-                    for start, length in result.right_differences:
-                        if start < len(result.right_content):
-                            actual_length = min(length, len(result.right_content) - start)
-                            char_cursor = QTextCursor(right_block)
-                            char_cursor.setPosition(right_block.position() + start)
-                            char_cursor.setPosition(right_block.position() + start + actual_length, QTextCursor.MoveMode.KeepAnchor)
-                            char_cursor.mergeCharFormat(diff_format)
+                        for start, length in result.right_differences:
+                            if start < len(result.right_content):
+                                actual_length = min(length, len(result.right_content) - start)
+                                char_cursor = QTextCursor(right_block)
+                                char_cursor.setPosition(right_block.position() + start)
+                                char_cursor.setPosition(right_block.position() + start + actual_length, QTextCursor.MoveMode.KeepAnchor)
+                                char_cursor.mergeCharFormat(diff_format)
+        finally:
+            self._is_updating_highlight = False
 
     def _save_left_file(self):
         if not self._left_file_path:
