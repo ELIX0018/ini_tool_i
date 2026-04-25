@@ -6,7 +6,37 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QColor
 from typing import Dict, Optional
+from pathlib import Path
 import copy
+
+from core import PathMappingManager
+from gui.state import GlobalState
+
+
+class PathEditComboBox(QComboBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._original_text = ""
+        self._file_items = []
+
+    def setPath(self, path: str):
+        self._original_text = path
+        self.setCurrentText(path)
+
+    def getPath(self) -> str:
+        return self.currentText()
+
+    def populateFiles(self, files: list, current_path: str):
+        self._file_items = files
+        self.blockSignals(True)
+        self.clear()
+        self.addItem(current_path)
+        for file in files:
+            self.addItem(str(file))
+        self.setCurrentIndex(0)
+        self.blockSignals(False)
 
 
 class ConfigEditorWidget(QWidget):
@@ -17,6 +47,7 @@ class ConfigEditorWidget(QWidget):
         self._data: Dict[str, Dict[str, str]] = {}
         self._original_data: Dict[str, Dict[str, str]] = {}
         self._modified_sections: set = set()
+        self._path_mapping_manager = PathMappingManager()
         self._setup_ui()
 
     def _setup_ui(self):
@@ -31,7 +62,7 @@ class ConfigEditorWidget(QWidget):
         selection_layout.setContentsMargins(15, 15, 15, 15)
 
         section_label = QLabel("选择Option:")
-        section_label.setFont(QFont("", 10, QFont.Weight.Bold))
+        section_label.setFont(QFont("Microsoft YaHei", 10, QFont.Weight.Bold))
         selection_layout.addWidget(section_label)
 
         self.section_combo = QComboBox()
@@ -48,7 +79,7 @@ class ConfigEditorWidget(QWidget):
         editor_layout.setContentsMargins(15, 15, 15, 15)
 
         kv_label = QLabel("键值对:")
-        kv_label.setFont(QFont("", 10, QFont.Weight.Bold))
+        kv_label.setFont(QFont("Microsoft YaHei", 10, QFont.Weight.Bold))
         editor_layout.addWidget(kv_label)
 
         self.table_widget = QTableWidget()
@@ -95,6 +126,18 @@ class ConfigEditorWidget(QWidget):
         
         self.section_combo.blockSignals(False)
 
+    def _is_path_value(self, value: str) -> bool:
+        return self._path_mapping_manager.is_path(value)
+
+    def _get_available_files(self, path: str) -> list:
+        root_dir = GlobalState.root_directory
+        files = self._path_mapping_manager.list_files_in_directory(path, root_dir)
+        return files
+
+    def _convert_to_relative_path(self, absolute_path: str) -> str:
+        root_dir = GlobalState.root_directory
+        return self._path_mapping_manager.reverse_mapping(absolute_path, root_dir)
+
     def _on_section_changed(self, section_name: str):
         if not section_name or section_name not in self._data:
             self.table_widget.clearContents()
@@ -114,15 +157,55 @@ class ConfigEditorWidget(QWidget):
             key_item.setForeground(QColor("#808080"))
             self.table_widget.setItem(row, 0, key_item)
 
-            line_edit = QLineEdit(value)
-            line_edit.setProperty("section", section_name)
-            line_edit.setProperty("key", key)
-            line_edit.textChanged.connect(
-                lambda text, s=section_name, k=key: self._on_line_edit_changed(s, k, text)
-            )
-            self.table_widget.setCellWidget(row, 1, line_edit)
+            if self._is_path_value(value):
+                path_combo = PathEditComboBox()
+                path_combo.setPath(value)
+                path_combo.setProperty("section", section_name)
+                path_combo.setProperty("key", key)
+                
+                available_files = self._get_available_files(value)
+                path_combo.populateFiles(available_files, value)
+                
+                path_combo.currentTextChanged.connect(
+                    lambda text, s=section_name, k=key: self._on_path_combo_changed(s, k, text)
+                )
+                path_combo.lineEdit().editingFinished.connect(
+                    lambda s=section_name, k=key, combo=path_combo: self._on_path_edit_finished(s, k, combo)
+                )
+                
+                self.table_widget.setCellWidget(row, 1, path_combo)
+            else:
+                line_edit = QLineEdit(value)
+                line_edit.setProperty("section", section_name)
+                line_edit.setProperty("key", key)
+                line_edit.textChanged.connect(
+                    lambda text, s=section_name, k=key: self._on_line_edit_changed(s, k, text)
+                )
+                self.table_widget.setCellWidget(row, 1, line_edit)
 
         self.table_widget.blockSignals(False)
+
+    def _on_path_combo_changed(self, section: str, key: str, new_value: str):
+        if section in self._data and key in self._data[section]:
+            old_value = self._data[section][key]
+            if old_value != new_value:
+                relative_path = self._convert_to_relative_path(new_value)
+                self._data[section][key] = relative_path
+                self._modified_sections.add(section)
+                self.data_changed.emit()
+
+    def _on_path_edit_finished(self, section: str, key: str, combo: PathEditComboBox):
+        new_value = combo.getPath()
+        if section in self._data and key in self._data[section]:
+            old_value = self._data[section][key]
+            if old_value != new_value:
+                relative_path = self._convert_to_relative_path(new_value)
+                self._data[section][key] = relative_path
+                combo.blockSignals(True)
+                combo.setCurrentText(relative_path)
+                combo.blockSignals(False)
+                self._modified_sections.add(section)
+                self.data_changed.emit()
 
     def _on_line_edit_changed(self, section: str, key: str, new_value: str):
         if section in self._data and key in self._data[section]:
