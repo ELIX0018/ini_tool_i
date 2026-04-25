@@ -52,24 +52,9 @@ class MainWindow(QMainWindow):
         welcome_layout.setSpacing(0)
         welcome_layout.setContentsMargins(20, 20, 20, 20)
 
-        title_label = QLabel("配置文件管理工具")
-        title_label.setFont(QFont("Microsoft YaHei", 18, QFont.Weight.Bold))
-        title_label.setStyleSheet("color: #333333;")
-        title_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        welcome_layout.addWidget(title_label)
-
-        welcome_layout.addSpacing(40)
-
-        functions_label = QLabel("功能入口")
-        functions_label.setFont(QFont("Microsoft YaHei", 12, QFont.Weight.Bold))
-        functions_label.setStyleSheet("color: #666666;")
-        welcome_layout.addWidget(functions_label)
-
-        welcome_layout.addSpacing(20)
-
         btn_layout = QHBoxLayout()
-        btn_layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        btn_layout.setSpacing(30)
+        btn_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        btn_layout.setSpacing(20)
 
         self.path_mapping_btn = QPushButton("路径映射")
         self.path_mapping_btn.setMinimumSize(140, 60)
@@ -122,39 +107,7 @@ class MainWindow(QMainWindow):
         self.file_compare_btn.clicked.connect(self._on_file_compare_clicked)
         btn_layout.addWidget(self.file_compare_btn)
 
-        btn_layout.addStretch()
         welcome_layout.addLayout(btn_layout)
-
-        welcome_layout.addSpacing(60)
-
-        tips_frame = QFrame()
-        tips_frame.setStyleSheet("""
-            QFrame {
-                background-color: #ffffff;
-                border-radius: 10px;
-                border: 1px solid #e0e0e0;
-            }
-        """)
-        tips_layout = QVBoxLayout(tips_frame)
-        tips_layout.setContentsMargins(20, 20, 20, 20)
-
-        tips_title = QLabel("使用提示")
-        tips_title.setFont(QFont("Microsoft YaHei", 11, QFont.Weight.Bold))
-        tips_title.setStyleSheet("color: #333333;")
-        tips_layout.addWidget(tips_title)
-
-        tips_layout.addSpacing(10)
-
-        tips_content = QLabel(
-            "• 路径映射：配置文件路径的映射关系，方便在不同环境间切换\n"
-            "• PID修改：打开并编辑PID配置文件\n"
-            "• 文件对比：对比两个文件或两个文件夹的差异，支持MD5校验和内容比对"
-        )
-        tips_content.setFont(QFont("Microsoft YaHei", 10))
-        tips_content.setStyleSheet("color: #666666; line-height: 1.5;")
-        tips_layout.addWidget(tips_content)
-
-        welcome_layout.addWidget(tips_frame)
         welcome_layout.addStretch()
 
         self.welcome_frame = welcome_frame

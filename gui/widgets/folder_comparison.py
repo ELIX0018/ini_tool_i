@@ -218,7 +218,7 @@ class FolderComparisonWidget(QWidget):
             self._check_can_compare()
 
     def _check_can_compare(self):
-        can_compare = self._left_folder_path and self._right_folder_path
+        can_compare = bool(self._left_folder_path) and bool(self._right_folder_path)
         self._compare_btn.setEnabled(can_compare)
 
     def _run_comparison(self):
