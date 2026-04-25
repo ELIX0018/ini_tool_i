@@ -10,12 +10,8 @@ from pathlib import Path
 from typing import Optional
 
 from core import ConfigManager
-from gui.widgets import ConfigEditorWidget
-
-
-class GlobalState:
-    root_directory: Optional[str] = None
-    pid_file_path: Optional[str] = None
+from gui.widgets import ConfigEditorWidget, PathMappingDialog
+from gui.state import GlobalState
 
 
 class MainWindow(QMainWindow):
@@ -52,6 +48,23 @@ class MainWindow(QMainWindow):
 
         btn_layout = QHBoxLayout()
         btn_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+
+        self.path_mapping_btn = QPushButton("路径映射")
+        self.path_mapping_btn.setMinimumSize(120, 45)
+        self.path_mapping_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.path_mapping_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #2196F3;
+                color: white;
+                border-radius: 5px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #1976D2;
+            }
+        """)
+        self.path_mapping_btn.clicked.connect(self._on_path_mapping_clicked)
+        btn_layout.addWidget(self.path_mapping_btn)
 
         self.open_btn = QPushButton("PID修改")
         self.open_btn.setMinimumSize(120, 45)
@@ -389,6 +402,10 @@ class MainWindow(QMainWindow):
 
         GlobalState.pid_file_path = file_path
         self.statusBar().showMessage(f"已选择PID文件: {file_path}")
+
+    def _on_path_mapping_clicked(self):
+        dialog = PathMappingDialog(self)
+        dialog.exec()
 
     def _on_pid_modify_clicked(self):
         if GlobalState.pid_file_path:
