@@ -12,7 +12,8 @@ from typing import Optional
 from core import ConfigManager
 from gui.widgets import (
     ConfigEditorWidget, PathMappingDialog,
-    DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog
+    DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog,
+    BatchModifyDialog
 )
 from gui.state import GlobalState
 
@@ -106,6 +107,23 @@ class MainWindow(QMainWindow):
         """)
         self.file_compare_btn.clicked.connect(self._on_file_compare_clicked)
         btn_layout.addWidget(self.file_compare_btn)
+
+        self.batch_modify_btn = QPushButton("批量修改")
+        self.batch_modify_btn.setMinimumSize(140, 60)
+        self.batch_modify_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.batch_modify_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #9C27B0;
+                color: white;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #7B1FA2;
+            }
+        """)
+        self.batch_modify_btn.clicked.connect(self._on_batch_modify_clicked)
+        btn_layout.addWidget(self.batch_modify_btn)
 
         welcome_layout.addLayout(btn_layout)
         welcome_layout.addStretch()
@@ -619,3 +637,7 @@ class MainWindow(QMainWindow):
         self._current_view = "welcome"
         self._update_ui_state()
         self.statusBar().showMessage("已返回首页")
+
+    def _on_batch_modify_clicked(self):
+        dialog = BatchModifyDialog(self)
+        dialog.exec()
