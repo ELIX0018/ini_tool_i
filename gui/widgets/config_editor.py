@@ -5,12 +5,18 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QColor
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 from pathlib import Path
 import copy
+import sys
 
 from core import PathMappingManager
 from gui.state import GlobalState
+
+
+def _log(message: str):
+    print(f"[ConfigEditor] {message}", flush=True)
+    sys.stdout.flush()
 
 
 class PathEditComboBox(QComboBox):
@@ -18,25 +24,43 @@ class PathEditComboBox(QComboBox):
         super().__init__(parent)
         self.setEditable(True)
         self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self._original_text = ""
-        self._file_items = []
+        self._original_relative_path = ""
+        self._absolute_to_relative: Dict[str, str] = {}
 
     def setPath(self, path: str):
-        self._original_text = path
+        self._original_relative_path = path
         self.setCurrentText(path)
 
     def getPath(self) -> str:
         return self.currentText()
 
-    def populateFiles(self, files: list, current_path: str):
-        self._file_items = files
+    def populateFiles(self, files: list, current_relative_path: str, 
+                       path_mapping_manager: PathMappingManager, 
+                       root_directory: Optional[str] = None):
+        _log(f"[PathEditComboBox] populateFiles 开始")
+        _log(f"[PathEditComboBox] 当前相对路径: '{current_relative_path}'")
+        _log(f"[PathEditComboBox] 找到的文件数量: {len(files)}")
+        
+        self._absolute_to_relative = {}
         self.blockSignals(True)
         self.clear()
-        self.addItem(current_path)
+        
+        self.addItem(current_relative_path)
+        self._absolute_to_relative[current_relative_path] = current_relative_path
+        _log(f"[PathEditComboBox] 添加当前路径: '{current_relative_path}'")
+        
         for file in files:
-            self.addItem(str(file))
+            absolute_path = str(file)
+            relative_path = path_mapping_manager.reverse_mapping(absolute_path, root_directory)
+            
+            if relative_path != current_relative_path:
+                self.addItem(relative_path)
+                self._absolute_to_relative[absolute_path] = relative_path
+                _log(f"[PathEditComboBox] 添加文件: 绝对路径='{absolute_path}' -> 相对路径='{relative_path}'")
+        
         self.setCurrentIndex(0)
         self.blockSignals(False)
+        _log(f"[PathEditComboBox] populateFiles 完成，共添加 {self.count()} 个选项")
 
 
 class ConfigEditorWidget(QWidget):
@@ -49,6 +73,7 @@ class ConfigEditorWidget(QWidget):
         self._modified_sections: set = set()
         self._path_mapping_manager = PathMappingManager()
         self._setup_ui()
+        _log("ConfigEditorWidget 初始化完成")
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
@@ -106,6 +131,7 @@ class ConfigEditorWidget(QWidget):
         main_layout.addStretch()
 
     def set_data(self, data: Dict[str, Dict[str, str]]):
+        _log(f"[set_data] 设置新数据，包含 {len(data)} 个 section")
         self._original_data = copy.deepcopy(data)
         self._data = copy.deepcopy(data)
         self._modified_sections.clear()
@@ -122,24 +148,42 @@ class ConfigEditorWidget(QWidget):
         
         if self._data:
             sections = sorted(self._data.keys())
+            _log(f"[_populate_sections] 发现 {len(sections)} 个 section: {sections}")
             self.section_combo.addItems(sections)
         
         self.section_combo.blockSignals(False)
 
     def _is_path_value(self, value: str) -> bool:
-        return self._path_mapping_manager.is_path(value)
+        result = self._path_mapping_manager.is_path(value)
+        return result
 
-    def _get_available_files(self, path: str) -> list:
+    def _get_available_files(self, path: str) -> Tuple[list, str]:
+        _log(f"[_get_available_files] ========================================")
+        _log(f"[_get_available_files] 输入路径: '{path}'")
+        
         root_dir = GlobalState.root_directory
+        _log(f"[_get_available_files] 根目录: '{root_dir}'")
+        
+        mappings = self._path_mapping_manager.get_mappings()
+        _log(f"[_get_available_files] 当前映射规则: {mappings}")
+        
         files = self._path_mapping_manager.list_files_in_directory(path, root_dir)
-        return files
+        
+        return files, root_dir
 
     def _convert_to_relative_path(self, absolute_path: str) -> str:
+        _log(f"[_convert_to_relative_path] 输入: '{absolute_path}'")
         root_dir = GlobalState.root_directory
-        return self._path_mapping_manager.reverse_mapping(absolute_path, root_dir)
+        result = self._path_mapping_manager.reverse_mapping(absolute_path, root_dir)
+        _log(f"[_convert_to_relative_path] 输出: '{result}'")
+        return result
 
     def _on_section_changed(self, section_name: str):
+        _log(f"[_on_section_changed] ========================================")
+        _log(f"[_on_section_changed] 切换到 section: '{section_name}'")
+        
         if not section_name or section_name not in self._data:
+            _log(f"[_on_section_changed] section 不存在或为空，清空表格")
             self.table_widget.clearContents()
             self.table_widget.setRowCount(0)
             return
@@ -149,6 +193,7 @@ class ConfigEditorWidget(QWidget):
         
         key_values = self._data.get(section_name, {})
         self.table_widget.setRowCount(len(key_values))
+        _log(f"[_on_section_changed] section '{section_name}' 包含 {len(key_values)} 个键值对")
 
         for row, (key, value) in enumerate(sorted(key_values.items())):
             key_item = QTableWidgetItem(key)
@@ -157,14 +202,18 @@ class ConfigEditorWidget(QWidget):
             key_item.setForeground(QColor("#808080"))
             self.table_widget.setItem(row, 0, key_item)
 
-            if self._is_path_value(value):
+            is_path = self._is_path_value(value)
+            _log(f"[_on_section_changed] 检查 key='{key}', value='{value}', is_path={is_path}")
+
+            if is_path:
+                _log(f"[_on_section_changed] 检测到路径值，创建路径选择下拉框")
                 path_combo = PathEditComboBox()
                 path_combo.setPath(value)
                 path_combo.setProperty("section", section_name)
                 path_combo.setProperty("key", key)
                 
-                available_files = self._get_available_files(value)
-                path_combo.populateFiles(available_files, value)
+                available_files, root_dir = self._get_available_files(value)
+                path_combo.populateFiles(available_files, value, self._path_mapping_manager, root_dir)
                 
                 path_combo.currentTextChanged.connect(
                     lambda text, s=section_name, k=key: self._on_path_combo_changed(s, k, text)
@@ -175,6 +224,7 @@ class ConfigEditorWidget(QWidget):
                 
                 self.table_widget.setCellWidget(row, 1, path_combo)
             else:
+                _log(f"[_on_section_changed] 非路径值，创建普通文本框")
                 line_edit = QLineEdit(value)
                 line_edit.setProperty("section", section_name)
                 line_edit.setProperty("key", key)
@@ -184,28 +234,43 @@ class ConfigEditorWidget(QWidget):
                 self.table_widget.setCellWidget(row, 1, line_edit)
 
         self.table_widget.blockSignals(False)
+        _log(f"[_on_section_changed] 完成 section '{section_name}' 的渲染")
 
     def _on_path_combo_changed(self, section: str, key: str, new_value: str):
+        _log(f"[_on_path_combo_changed] ========================================")
+        _log(f"[_on_path_combo_changed] section='{section}', key='{key}', 新值='{new_value}'")
+        
         if section in self._data and key in self._data[section]:
             old_value = self._data[section][key]
+            _log(f"[_on_path_combo_changed] 旧值='{old_value}'")
+            
             if old_value != new_value:
-                relative_path = self._convert_to_relative_path(new_value)
-                self._data[section][key] = relative_path
+                _log(f"[_on_path_combo_changed] 值已更改，更新数据")
+                self._data[section][key] = new_value
                 self._modified_sections.add(section)
                 self.data_changed.emit()
+                _log(f"[_on_path_combo_changed] 数据已更新，标记为已修改")
+            else:
+                _log(f"[_on_path_combo_changed] 值未更改，跳过")
 
     def _on_path_edit_finished(self, section: str, key: str, combo: PathEditComboBox):
+        _log(f"[_on_path_edit_finished] ========================================")
+        
         new_value = combo.getPath()
+        _log(f"[_on_path_edit_finished] section='{section}', key='{key}', 新值='{new_value}'")
+        
         if section in self._data and key in self._data[section]:
             old_value = self._data[section][key]
+            _log(f"[_on_path_edit_finished] 旧值='{old_value}'")
+            
             if old_value != new_value:
-                relative_path = self._convert_to_relative_path(new_value)
-                self._data[section][key] = relative_path
-                combo.blockSignals(True)
-                combo.setCurrentText(relative_path)
-                combo.blockSignals(False)
+                _log(f"[_on_path_edit_finished] 值已更改，更新数据")
+                self._data[section][key] = new_value
                 self._modified_sections.add(section)
                 self.data_changed.emit()
+                _log(f"[_on_path_edit_finished] 数据已更新")
+            else:
+                _log(f"[_on_path_edit_finished] 值未更改，跳过")
 
     def _on_line_edit_changed(self, section: str, key: str, new_value: str):
         if section in self._data and key in self._data[section]:
@@ -217,6 +282,8 @@ class ConfigEditorWidget(QWidget):
 
     def _reset_current_section(self):
         current_section = self.section_combo.currentText()
+        _log(f"[_reset_current_section] 重置 section: '{current_section}'")
+        
         if not current_section:
             return
 
