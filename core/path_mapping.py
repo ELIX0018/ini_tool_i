@@ -67,28 +67,175 @@ class PathMappingManager:
             del self._mappings[source]
             self._save_mappings()
 
+    def _try_match_and_replace(self, path: str, source: str, target: str) -> tuple:
+        """
+        尝试多种方式匹配 source 到 path 并替换为 target
+        返回 (是否匹配成功, 替换后的路径)
+        """
+        normalized_path = path.replace('\\', '/')
+        normalized_source = source.replace('\\', '/')
+        normalized_target = target.replace('\\', '/')
+        
+        self._log(f"  [_try_match_and_replace] 路径: '{normalized_path}', 源: '{normalized_source}', 目标: '{normalized_target}'")
+        
+        if normalized_source in normalized_path:
+            new_path = normalized_path.replace(normalized_source, normalized_target)
+            self._log(f"  [_try_match_and_replace] 精确匹配成功: '{normalized_path}' -> '{new_path}'")
+            return (True, new_path)
+        
+        source_with_leading_slash = normalized_source
+        if not normalized_source.startswith('/'):
+            source_with_leading_slash = '/' + normalized_source
+        
+        source_without_leading_slash = normalized_source
+        if normalized_source.startswith('/'):
+            source_without_leading_slash = normalized_source[1:]
+        
+        path_with_leading_slash = normalized_path
+        if not normalized_path.startswith('/'):
+            path_with_leading_slash = '/' + normalized_path
+        
+        path_without_leading_slash = normalized_path
+        if normalized_path.startswith('/'):
+            path_without_leading_slash = normalized_path[1:]
+        
+        self._log(f"  [_try_match_and_replace] 尝试变体匹配:")
+        self._log(f"    源变体: '{source_with_leading_slash}', '{source_without_leading_slash}'")
+        self._log(f"    路径变体: '{path_with_leading_slash}', '{path_without_leading_slash}'")
+        
+        if source_with_leading_slash in path_with_leading_slash:
+            new_path = path_with_leading_slash.replace(source_with_leading_slash, normalized_target)
+            self._log(f"  [_try_match_and_replace] 变体匹配成功 (带前导斜杠): '{path_with_leading_slash}' -> '{new_path}'")
+            return (True, new_path)
+        
+        if source_without_leading_slash in path_without_leading_slash:
+            new_path = path_without_leading_slash.replace(source_without_leading_slash, normalized_target)
+            self._log(f"  [_try_match_and_replace] 变体匹配成功 (无前导斜杠): '{path_without_leading_slash}' -> '{new_path}'")
+            return (True, new_path)
+        
+        if normalized_source.endswith('/'):
+            source_no_trailing = normalized_source[:-1]
+            target_no_trailing = normalized_target
+            if normalized_target.endswith('/'):
+                target_no_trailing = normalized_target[:-1]
+            
+            self._log(f"  [_try_match_and_replace] 尝试无尾斜杠匹配: 源='{source_no_trailing}', 目标='{target_no_trailing}'")
+            
+            if source_no_trailing in normalized_path:
+                new_path = normalized_path.replace(source_no_trailing, target_no_trailing)
+                self._log(f"  [_try_match_and_replace] 无尾斜杠匹配成功: '{normalized_path}' -> '{new_path}'")
+                return (True, new_path)
+            
+            if source_no_trailing in path_with_leading_slash:
+                new_path = path_with_leading_slash.replace(source_no_trailing, target_no_trailing)
+                self._log(f"  [_try_match_and_replace] 无尾斜杠变体匹配成功: '{path_with_leading_slash}' -> '{new_path}'")
+                return (True, new_path)
+        
+        self._log(f"  [_try_match_and_replace] 所有匹配尝试都失败")
+        return (False, path)
+
     def apply_mapping(self, path: str) -> str:
+        self._log(f"[apply_mapping] ========================================")
         self._log(f"[apply_mapping] 输入路径: '{path}'")
         self._log(f"[apply_mapping] 当前映射规则: {self._mappings}")
         
+        if not self._mappings:
+            self._log(f"[apply_mapping] 没有配置任何映射规则")
+            return path
+        
         result = path
-        applied = []
+        applied_mappings = []
         
-        for source, target in sorted(self._mappings.items(), key=lambda x: len(x[0]), reverse=True):
-            if source in result:
-                old_result = result
-                result = result.replace(source, target)
-                applied.append(f"'{source}' -> '{target}'")
-                self._log(f"[apply_mapping] 应用映射: '{old_result}' -> '{result}'")
+        sorted_mappings = sorted(self._mappings.items(), key=lambda x: len(x[0]), reverse=True)
+        self._log(f"[apply_mapping] 按长度排序后的映射规则: {sorted_mappings}")
         
-        if not applied:
-            self._log(f"[apply_mapping] 没有匹配的映射规则，路径保持不变")
+        for source, target in sorted_mappings:
+            self._log(f"[apply_mapping] 尝试匹配规则: '{source}' -> '{target}'")
+            
+            matched, new_result = self._try_match_and_replace(result, source, target)
+            
+            if matched:
+                applied_mappings.append(f"'{source}' -> '{target}'")
+                result = new_result
+                self._log(f"[apply_mapping] 成功应用映射，当前结果: '{result}'")
+        
+        if not applied_mappings:
+            self._log(f"[apply_mapping] 没有匹配的映射规则，路径保持不变: '{result}'")
         else:
+            self._log(f"[apply_mapping] 应用了 {len(applied_mappings)} 个映射规则: {applied_mappings}")
             self._log(f"[apply_mapping] 最终结果: '{result}'")
         
         return result
 
+    def _try_reverse_match_and_replace(self, path: str, target: str, source: str) -> tuple:
+        """
+        尝试多种方式匹配 target 到 path 并替换为 source（反向映射）
+        返回 (是否匹配成功, 替换后的路径)
+        """
+        normalized_path = path.replace('\\', '/')
+        normalized_target = target.replace('\\', '/')
+        normalized_source = source.replace('\\', '/')
+        
+        self._log(f"  [_try_reverse_match_and_replace] 路径: '{normalized_path}', 目标: '{normalized_target}', 源: '{normalized_source}'")
+        
+        if normalized_target in normalized_path:
+            new_path = normalized_path.replace(normalized_target, normalized_source)
+            self._log(f"  [_try_reverse_match_and_replace] 精确匹配成功: '{normalized_path}' -> '{new_path}'")
+            return (True, new_path)
+        
+        target_with_leading_slash = normalized_target
+        if not normalized_target.startswith('/'):
+            target_with_leading_slash = '/' + normalized_target
+        
+        target_without_leading_slash = normalized_target
+        if normalized_target.startswith('/'):
+            target_without_leading_slash = normalized_target[1:]
+        
+        path_with_leading_slash = normalized_path
+        if not normalized_path.startswith('/'):
+            path_with_leading_slash = '/' + normalized_path
+        
+        path_without_leading_slash = normalized_path
+        if normalized_path.startswith('/'):
+            path_without_leading_slash = normalized_path[1:]
+        
+        self._log(f"  [_try_reverse_match_and_replace] 尝试变体匹配:")
+        self._log(f"    目标变体: '{target_with_leading_slash}', '{target_without_leading_slash}'")
+        self._log(f"    路径变体: '{path_with_leading_slash}', '{path_without_leading_slash}'")
+        
+        if target_with_leading_slash in path_with_leading_slash:
+            new_path = path_with_leading_slash.replace(target_with_leading_slash, normalized_source)
+            self._log(f"  [_try_reverse_match_and_replace] 变体匹配成功 (带前导斜杠): '{path_with_leading_slash}' -> '{new_path}'")
+            return (True, new_path)
+        
+        if target_without_leading_slash in path_without_leading_slash:
+            new_path = path_without_leading_slash.replace(target_without_leading_slash, normalized_source)
+            self._log(f"  [_try_reverse_match_and_replace] 变体匹配成功 (无前导斜杠): '{path_without_leading_slash}' -> '{new_path}'")
+            return (True, new_path)
+        
+        if normalized_target.endswith('/'):
+            target_no_trailing = normalized_target[:-1]
+            source_no_trailing = normalized_source
+            if normalized_source.endswith('/'):
+                source_no_trailing = normalized_source[:-1]
+            
+            self._log(f"  [_try_reverse_match_and_replace] 尝试无尾斜杠匹配: 目标='{target_no_trailing}', 源='{source_no_trailing}'")
+            
+            if target_no_trailing in normalized_path:
+                new_path = normalized_path.replace(target_no_trailing, source_no_trailing)
+                self._log(f"  [_try_reverse_match_and_replace] 无尾斜杠匹配成功: '{normalized_path}' -> '{new_path}'")
+                return (True, new_path)
+            
+            if target_no_trailing in path_with_leading_slash:
+                new_path = path_with_leading_slash.replace(target_no_trailing, source_no_trailing)
+                self._log(f"  [_try_reverse_match_and_replace] 无尾斜杠变体匹配成功: '{path_with_leading_slash}' -> '{new_path}'")
+                return (True, new_path)
+        
+        self._log(f"  [_try_reverse_match_and_replace] 所有匹配尝试都失败")
+        return (False, path)
+
     def reverse_mapping(self, path: str, root_directory: Optional[str] = None) -> str:
+        self._log(f"[reverse_mapping] ========================================")
         self._log(f"[reverse_mapping] 输入绝对路径: '{path}'")
         self._log(f"[reverse_mapping] 根目录: '{root_directory}'")
         
@@ -105,13 +252,24 @@ class PathMappingManager:
                     result = result[1:]
                 self._log(f"[reverse_mapping] 移除根目录前缀: '{old_result}' -> '{result}'")
         
+        if not self._mappings:
+            self._log(f"[reverse_mapping] 没有配置任何映射规则")
+            self._log(f"[reverse_mapping] 最终相对路径: '{result}'")
+            return result
+        
         self._log(f"[reverse_mapping] 尝试反向映射，当前映射规则: {self._mappings}")
         
-        for target, source in sorted(self._mappings.items(), key=lambda x: len(x[1]), reverse=True):
-            if target in result:
-                old_result = result
-                result = result.replace(target, source)
-                self._log(f"[reverse_mapping] 应用反向映射: '{old_result}' -> '{result}' (使用规则: '{target}' -> '{source}')")
+        sorted_mappings = sorted(self._mappings.items(), key=lambda x: len(x[1]), reverse=True)
+        self._log(f"[reverse_mapping] 按目标长度排序后的映射规则: {sorted_mappings}")
+        
+        for source, target in sorted_mappings:
+            self._log(f"[reverse_mapping] 尝试反向匹配规则: 目标='{target}' -> 源='{source}'")
+            
+            matched, new_result = self._try_reverse_match_and_replace(result, target, source)
+            
+            if matched:
+                result = new_result
+                self._log(f"[reverse_mapping] 成功应用反向映射，当前结果: '{result}'")
         
         self._log(f"[reverse_mapping] 最终相对路径: '{result}'")
         return result
