@@ -507,5 +507,3 @@ class BatchModifyDialog(QDialog):
                 f"共修改 {success_count} 个文件",
                 QMessageBox.StandardButton.Ok
             )
-
-        self.accept()
