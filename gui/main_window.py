@@ -13,7 +13,7 @@ from core import ConfigManager
 from gui.widgets import (
     ConfigEditorWidget, PathMappingDialog,
     DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog,
-    BatchModifyDialog
+    BatchModifyDialog, GlobalSearchWidget
 )
 from gui.state import GlobalState
 
@@ -140,6 +140,9 @@ class MainWindow(QMainWindow):
         self._diff_editor_widget = DiffEditorWidget()
         self._stacked_widget.addWidget(self._diff_editor_widget)
 
+        self._global_search_widget = GlobalSearchWidget()
+        self._stacked_widget.addWidget(self._global_search_widget)
+
         main_layout.addWidget(self._stacked_widget)
 
     def _setup_menu_bar(self):
@@ -196,6 +199,13 @@ class MainWindow(QMainWindow):
         self.go_back_action.setShortcut("Ctrl+B")
         self.go_back_action.triggered.connect(self._go_back_to_welcome)
         compare_menu.addAction(self.go_back_action)
+
+        search_menu = menu_bar.addMenu("搜索(&S)")
+
+        self.global_search_action = QAction("全局搜索(&G)", self)
+        self.global_search_action.setShortcut("Ctrl+Shift+G")
+        self.global_search_action.triggered.connect(self._on_global_search_clicked)
+        search_menu.addAction(self.global_search_action)
 
         help_menu = menu_bar.addMenu("帮助(&H)")
 
@@ -257,6 +267,7 @@ class MainWindow(QMainWindow):
         self.editor_widget.data_changed.connect(self._on_data_changed)
         self._folder_comparison_widget.open_file_comparison.connect(self._open_file_comparison)
         self._diff_editor_widget.content_changed.connect(self._on_diff_content_changed)
+        self._global_search_widget.go_back_requested.connect(self._go_back_to_welcome)
 
     def _update_ui_state(self):
         has_file = self._config_manager.current_file is not None
@@ -268,6 +279,8 @@ class MainWindow(QMainWindow):
             self._stacked_widget.setCurrentWidget(self._folder_comparison_widget)
         elif self._current_view == "diff_editor":
             self._stacked_widget.setCurrentWidget(self._diff_editor_widget)
+        elif self._current_view == "global_search":
+            self._stacked_widget.setCurrentWidget(self._global_search_widget)
         else:
             self._current_view = "welcome"
             self._stacked_widget.setCurrentWidget(self.welcome_frame)
@@ -302,6 +315,9 @@ class MainWindow(QMainWindow):
         elif self._current_view == "diff_editor":
             self.setWindowTitle("文件内容对比 - 配置文件编辑器")
             self._current_file_label.setText("文件内容对比模式")
+        elif self._current_view == "global_search":
+            self.setWindowTitle("全局搜索 - 配置文件编辑器")
+            self._current_file_label.setText("全局搜索模式")
         else:
             self.setWindowTitle("配置文件编辑器")
             self._current_file_label.setText("未打开文件")
@@ -641,3 +657,15 @@ class MainWindow(QMainWindow):
     def _on_batch_modify_clicked(self):
         dialog = BatchModifyDialog(self)
         dialog.exec()
+
+    def _on_global_search_clicked(self):
+        if self._is_modified:
+            if not self._confirm_save_changes():
+                return
+
+        if GlobalState.root_directory:
+            self._global_search_widget.set_default_path(GlobalState.root_directory)
+
+        self._current_view = "global_search"
+        self._update_ui_state()
+        self.statusBar().showMessage("全局搜索模式")
