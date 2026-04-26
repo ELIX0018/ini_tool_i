@@ -2,7 +2,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFileDialog, QMessageBox, QFrame, QButtonGroup, QRadioButton,
     QGroupBox, QListWidget, QListWidgetItem, QLineEdit, QSplitter,
-    QCheckBox, QProgressBar, QScrollArea
+    QCheckBox, QProgressBar, QScrollArea, QSizePolicy
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QObject
 from PyQt6.QtGui import QFont
@@ -177,6 +177,15 @@ class GlobalSearchWidget(QWidget):
 
         self._setup_ui()
         self._connect_signals()
+
+    def _create_expanding_size_policy(self) -> QSizePolicy:
+        size_policy = QSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding
+        )
+        size_policy.setHorizontalStretch(0)
+        size_policy.setVerticalStretch(0)
+        return size_policy
 
     def _setup_ui(self):
         self.setMinimumSize(1000, 700)
@@ -424,8 +433,10 @@ class GlobalSearchWidget(QWidget):
         main_layout.addWidget(progress_frame)
 
         results_group = QGroupBox("搜索结果")
+        results_group.setSizePolicy(self._create_expanding_size_policy())
         results_layout = QVBoxLayout(results_group)
         results_layout.setSpacing(10)
+        results_layout.setContentsMargins(10, 10, 10, 10)
 
         results_header = QHBoxLayout()
         self._results_label = QLabel("找到 0 个文件")
@@ -450,28 +461,28 @@ class GlobalSearchWidget(QWidget):
         results_layout.addLayout(results_header)
 
         self._results_list = QListWidget()
-        self._results_list.setMinimumHeight(300)
+        self._results_list.setSizePolicy(self._create_expanding_size_policy())
         self._results_list.setStyleSheet("""
             QListWidget {
                 background-color: #ffffff;
                 border: 1px solid #cccccc;
                 border-radius: 4px;
-                padding: 5px;
             }
             QListWidget::item {
-                padding: 8px;
+                padding: 5px;
                 border-bottom: 1px solid #f0f0f0;
                 font-family: Consolas, monospace;
                 font-size: 12px;
+                min-height: 20px;
             }
             QListWidget::item:selected {
                 background-color: #e3f2fd;
                 color: #333333;
             }
         """)
-        results_layout.addWidget(self._results_list)
+        results_layout.addWidget(self._results_list, 1)
 
-        main_layout.addWidget(results_group)
+        main_layout.addWidget(results_group, 1)
 
     def _connect_signals(self):
         self._back_btn.clicked.connect(self._on_back_clicked)
