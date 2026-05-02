@@ -5,9 +5,12 @@ from .folder_comparison import FolderComparisonWidget
 from .comparison_dialog import FileComparisonDialog
 from .batch_modify_dialog import BatchModifyDialog
 from .global_search_widget import GlobalSearchWidget
+from .history_dialog import HistoryDialog
+from .history_detail_dialog import HistoryDetailDialog
 
 __all__ = [
     'ConfigEditorWidget', 'PathMappingDialog',
     'DiffEditorWidget', 'FolderComparisonWidget', 'FileComparisonDialog',
-    'BatchModifyDialog', 'GlobalSearchWidget'
+    'BatchModifyDialog', 'GlobalSearchWidget',
+    'HistoryDialog', 'HistoryDetailDialog'
 ]
