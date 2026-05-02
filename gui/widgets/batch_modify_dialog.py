@@ -6,9 +6,11 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
-from typing import Optional, List, Tuple
+from typing import Optional, List, Tuple, Dict
 from pathlib import Path
 import os
+
+from core import HistoryManager, FileChangeRecord, OperationType
 
 
 class BatchModifyDialog(QDialog):
@@ -464,6 +466,7 @@ class BatchModifyDialog(QDialog):
         success_count = 0
         failed_count = 0
         error_messages = []
+        modified_files_content: Dict[str, Tuple[str, str]] = {}
 
         for file_path in files_to_process:
             try:
@@ -481,9 +484,36 @@ class BatchModifyDialog(QDialog):
                     with open(file_path, 'w', encoding='utf-8') as f:
                         f.write(content)
                     success_count += 1
+                    modified_files_content[file_path] = (original_content, content)
             except Exception as e:
                 failed_count += 1
                 error_messages.append(f"{file_path}: {str(e)}")
+
+        if modified_files_content:
+            try:
+                history_manager = HistoryManager()
+                file_changes = []
+                
+                for file_path, (original_content, modified_content) in modified_files_content.items():
+                    file_change = FileChangeRecord(
+                        file_path=file_path,
+                        original_content=original_content,
+                        modified_content=modified_content
+                    )
+                    file_changes.append(file_change)
+                
+                file_names = [Path(p).name for p in modified_files_content.keys()]
+                desc_files = ", ".join(file_names[:3])
+                if len(file_names) > 3:
+                    desc_files += f" 等{len(file_names)}个文件"
+                
+                history_manager.create_record(
+                    operation_type=OperationType.BATCH_MODIFY,
+                    description=f"批量修改: {desc_files}",
+                    file_changes=file_changes
+                )
+            except Exception:
+                pass
 
         if failed_count > 0:
             error_summary = "\n".join(error_messages[:10])

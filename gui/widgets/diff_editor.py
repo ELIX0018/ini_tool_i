@@ -10,7 +10,7 @@ from PyQt6.QtGui import (
 from typing import List, Optional, Tuple
 from pathlib import Path
 
-from core import FileComparison, LineComparisonResult
+from core import FileComparison, LineComparisonResult, HistoryManager, FileChangeRecord, OperationType
 
 
 class DiffTextEdit(QTextEdit):
@@ -360,17 +360,37 @@ class DiffEditorWidget(QWidget):
         if not self._left_file_path:
             return
 
+        original_content = self._left_content
         try:
             content = self._left_text_edit.get_content()
-            with open(self._left_file_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+            
+            if original_content != content:
+                with open(self._left_file_path, 'w', encoding='utf-8') as f:
+                    f.write(content)
 
-            self._left_content = content
-            self._left_text_edit.set_original_content(content)
-            self._left_modified = False
-            self._save_left_btn.setEnabled(False)
+                self._left_content = content
+                self._left_text_edit.set_original_content(content)
+                self._left_modified = False
+                self._save_left_btn.setEnabled(False)
 
-            QMessageBox.information(self, "保存成功", f"文件已保存:\n{self._left_file_path}")
+                try:
+                    history_manager = HistoryManager()
+                    file_change = FileChangeRecord(
+                        file_path=self._left_file_path,
+                        original_content=original_content,
+                        modified_content=content
+                    )
+                    history_manager.create_record(
+                        operation_type=OperationType.DIFF_EDITOR_SAVE,
+                        description=f"对比编辑保存左侧文件: {Path(self._left_file_path).name}",
+                        file_changes=[file_change]
+                    )
+                except Exception:
+                    pass
+
+                QMessageBox.information(self, "保存成功", f"文件已保存:\n{self._left_file_path}")
+            else:
+                QMessageBox.information(self, "提示", "文件未发生变化，无需保存")
 
         except Exception as e:
             QMessageBox.critical(
@@ -384,17 +404,37 @@ class DiffEditorWidget(QWidget):
         if not self._right_file_path:
             return
 
+        original_content = self._right_content
         try:
             content = self._right_text_edit.get_content()
-            with open(self._right_file_path, 'w', encoding='utf-8') as f:
-                f.write(content)
+            
+            if original_content != content:
+                with open(self._right_file_path, 'w', encoding='utf-8') as f:
+                    f.write(content)
 
-            self._right_content = content
-            self._right_text_edit.set_original_content(content)
-            self._right_modified = False
-            self._save_right_btn.setEnabled(False)
+                self._right_content = content
+                self._right_text_edit.set_original_content(content)
+                self._right_modified = False
+                self._save_right_btn.setEnabled(False)
 
-            QMessageBox.information(self, "保存成功", f"文件已保存:\n{self._right_file_path}")
+                try:
+                    history_manager = HistoryManager()
+                    file_change = FileChangeRecord(
+                        file_path=self._right_file_path,
+                        original_content=original_content,
+                        modified_content=content
+                    )
+                    history_manager.create_record(
+                        operation_type=OperationType.DIFF_EDITOR_SAVE,
+                        description=f"对比编辑保存右侧文件: {Path(self._right_file_path).name}",
+                        file_changes=[file_change]
+                    )
+                except Exception:
+                    pass
+
+                QMessageBox.information(self, "保存成功", f"文件已保存:\n{self._right_file_path}")
+            else:
+                QMessageBox.information(self, "提示", "文件未发生变化，无需保存")
 
         except Exception as e:
             QMessageBox.critical(

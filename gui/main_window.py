@@ -9,11 +9,11 @@ from PyQt6.QtGui import QAction, QIcon, QFont
 from pathlib import Path
 from typing import Optional
 
-from core import ConfigManager
+from core import ConfigManager, HistoryManager, FileChangeRecord, OperationType
 from gui.widgets import (
     ConfigEditorWidget, PathMappingDialog,
     DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog,
-    BatchModifyDialog, GlobalSearchWidget
+    BatchModifyDialog, GlobalSearchWidget, HistoryDialog
 )
 from gui.state import GlobalState
 
@@ -125,6 +125,23 @@ class MainWindow(QMainWindow):
         self.batch_modify_btn.clicked.connect(self._on_batch_modify_clicked)
         btn_layout.addWidget(self.batch_modify_btn)
 
+        self.history_btn = QPushButton("修改历史")
+        self.history_btn.setMinimumSize(140, 60)
+        self.history_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.history_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #607D8B;
+                color: white;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #546E7A;
+            }
+        """)
+        self.history_btn.clicked.connect(self._on_history_clicked)
+        btn_layout.addWidget(self.history_btn)
+
         welcome_layout.addLayout(btn_layout)
         welcome_layout.addStretch()
 
@@ -209,6 +226,13 @@ class MainWindow(QMainWindow):
 
         help_menu = menu_bar.addMenu("帮助(&H)")
 
+        self.history_action = QAction("修改历史(&H)", self)
+        self.history_action.setShortcut("Ctrl+Alt+H")
+        self.history_action.triggered.connect(self._on_history_clicked)
+        help_menu.addAction(self.history_action)
+
+        help_menu.addSeparator()
+
         about_action = QAction("关于(&A)", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -247,6 +271,13 @@ class MainWindow(QMainWindow):
         self.close_action_toolbar.setShortcut("Ctrl+W")
         self.close_action_toolbar.triggered.connect(self._close_file)
         toolbar.addAction(self.close_action_toolbar)
+
+        toolbar.addSeparator()
+
+        self.history_action_toolbar = QAction("修改历史", self)
+        self.history_action_toolbar.setShortcut("Ctrl+Alt+H")
+        self.history_action_toolbar.triggered.connect(self._on_history_clicked)
+        toolbar.addAction(self.history_action_toolbar)
 
         toolbar.addSeparator()
 
@@ -377,6 +408,15 @@ class MainWindow(QMainWindow):
         if not self._config_manager.current_file:
             return False
 
+        file_path = self._config_manager.current_file
+        original_content = ""
+        
+        try:
+            with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
+                original_content = f.read()
+        except Exception:
+            original_content = ""
+
         try:
             modified_data = self.editor_widget.get_modified_data()
             for section, key_values in modified_data.items():
@@ -384,6 +424,26 @@ class MainWindow(QMainWindow):
                     self._config_manager.update_value(section, key, value)
 
             self._config_manager.save_changes()
+            
+            try:
+                with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
+                    modified_content = f.read()
+                
+                if original_content != modified_content:
+                    history_manager = HistoryManager()
+                    file_change = FileChangeRecord(
+                        file_path=file_path,
+                        original_content=original_content,
+                        modified_content=modified_content
+                    )
+                    history_manager.create_record(
+                        operation_type=OperationType.SAVE,
+                        description=f"保存文件: {Path(file_path).name}",
+                        file_changes=[file_change]
+                    )
+            except Exception:
+                pass
+
             self._is_modified = False
             self.editor_widget.clear_modified_flags()
             self._update_ui_state()
@@ -669,3 +729,7 @@ class MainWindow(QMainWindow):
         self._current_view = "global_search"
         self._update_ui_state()
         self.statusBar().showMessage("全局搜索模式")
+
+    def _on_history_clicked(self):
+        dialog = HistoryDialog(self)
+        dialog.exec()
