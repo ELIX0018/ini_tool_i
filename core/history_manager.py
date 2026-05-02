@@ -23,9 +23,27 @@ class FileChangeRecord:
     diff_content: str = ""
     change_count: int = 0
 
+    @staticmethod
+    def _normalize_content(content: str) -> str:
+        content = content.replace('\r\n', '\n')
+        content = content.replace('\r', '\n')
+        return content
+
+    @staticmethod
+    def _get_normalized_lines(content: str) -> List[str]:
+        normalized = FileChangeRecord._normalize_content(content)
+        lines = normalized.splitlines()
+        return lines
+
     def calculate_diff(self) -> str:
-        original_lines = self.original_content.splitlines()
-        modified_lines = self.modified_content.splitlines()
+        original_normalized = self._normalize_content(self.original_content)
+        modified_normalized = self._normalize_content(self.modified_content)
+        
+        if original_normalized == modified_normalized:
+            return ""
+        
+        original_lines = self._get_normalized_lines(self.original_content)
+        modified_lines = self._get_normalized_lines(self.modified_content)
         
         diff = difflib.unified_diff(
             original_lines,
@@ -38,23 +56,47 @@ class FileChangeRecord:
         return "\n".join(diff)
 
     def calculate_change_count(self) -> int:
-        original_lines = self.original_content.splitlines()
-        modified_lines = self.modified_content.splitlines()
+        original_lines = self._get_normalized_lines(self.original_content)
+        modified_lines = self._get_normalized_lines(self.modified_content)
         
-        matcher = difflib.SequenceMatcher(None, original_lines, modified_lines)
-        changes = 0
+        original_normalized = self._normalize_content(self.original_content)
+        modified_normalized = self._normalize_content(self.modified_content)
         
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
-            if tag != "equal":
-                changes += max(i2 - i1, j2 - j1)
+        if original_normalized == modified_normalized:
+            return 0
         
-        return changes
+        added_count = 0
+        removed_count = 0
+        
+        diff = difflib.unified_diff(
+            original_lines,
+            modified_lines,
+            fromfile="original",
+            tofile="modified",
+            lineterm="",
+            n=0
+        )
+        
+        for line in diff:
+            if line.startswith('+') and not line.startswith('+++'):
+                added_count += 1
+            elif line.startswith('-') and not line.startswith('---'):
+                removed_count += 1
+        
+        return added_count + removed_count
 
     def __post_init__(self):
-        if not self.diff_content:
-            self.diff_content = self.calculate_diff()
-        if self.change_count == 0:
-            self.change_count = self.calculate_change_count()
+        original_normalized = self._normalize_content(self.original_content)
+        modified_normalized = self._normalize_content(self.modified_content)
+        
+        if original_normalized == modified_normalized:
+            self.diff_content = ""
+            self.change_count = 0
+        else:
+            if not self.diff_content:
+                self.diff_content = self.calculate_diff()
+            if self.change_count == 0:
+                self.change_count = self.calculate_change_count()
 
 
 @dataclass
@@ -140,12 +182,14 @@ class HistoryManager:
             return None
             
         has_changes = False
-        for fc in file_changes:
-            if fc.original_content != fc.modified_content:
-                has_changes = True
-                break
+        valid_file_changes = []
         
-        if not has_changes:
+        for fc in file_changes:
+            if fc.change_count > 0 and fc.diff_content:
+                has_changes = True
+                valid_file_changes.append(fc)
+        
+        if not has_changes or not valid_file_changes:
             return None
 
         record = HistoryRecord(
@@ -153,7 +197,7 @@ class HistoryManager:
             timestamp=self._format_timestamp(datetime.now()),
             operation_type=operation_type.value,
             description=description,
-            file_changes=file_changes,
+            file_changes=valid_file_changes,
             is_applied=True
         )
 
