@@ -13,7 +13,8 @@ from core import ConfigManager, HistoryManager, FileChangeRecord, OperationType
 from gui.widgets import (
     ConfigEditorWidget, PathMappingDialog,
     DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog,
-    BatchModifyDialog, GlobalSearchWidget, HistoryDialog
+    BatchModifyDialog, GlobalSearchWidget, HistoryDialog,
+    DocumentViewerWidget
 )
 from gui.state import GlobalState
 
@@ -142,6 +143,23 @@ class MainWindow(QMainWindow):
         self.history_btn.clicked.connect(self._on_history_clicked)
         btn_layout.addWidget(self.history_btn)
 
+        self.doc_viewer_btn = QPushButton("文档阅览")
+        self.doc_viewer_btn.setMinimumSize(140, 60)
+        self.doc_viewer_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.doc_viewer_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #00BCD4;
+                color: white;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #0097A7;
+            }
+        """)
+        self.doc_viewer_btn.clicked.connect(self._on_doc_viewer_clicked)
+        btn_layout.addWidget(self.doc_viewer_btn)
+
         welcome_layout.addLayout(btn_layout)
         welcome_layout.addStretch()
 
@@ -159,6 +177,9 @@ class MainWindow(QMainWindow):
 
         self._global_search_widget = GlobalSearchWidget()
         self._stacked_widget.addWidget(self._global_search_widget)
+
+        self._document_viewer_widget = DocumentViewerWidget()
+        self._stacked_widget.addWidget(self._document_viewer_widget)
 
         main_layout.addWidget(self._stacked_widget)
 
@@ -299,6 +320,7 @@ class MainWindow(QMainWindow):
         self._folder_comparison_widget.open_file_comparison.connect(self._open_file_comparison)
         self._diff_editor_widget.content_changed.connect(self._on_diff_content_changed)
         self._global_search_widget.go_back_requested.connect(self._go_back_to_welcome)
+        self._document_viewer_widget.go_back_requested.connect(self._go_back_to_welcome)
 
     def _update_ui_state(self):
         has_file = self._config_manager.current_file is not None
@@ -312,6 +334,8 @@ class MainWindow(QMainWindow):
             self._stacked_widget.setCurrentWidget(self._diff_editor_widget)
         elif self._current_view == "global_search":
             self._stacked_widget.setCurrentWidget(self._global_search_widget)
+        elif self._current_view == "document_viewer":
+            self._stacked_widget.setCurrentWidget(self._document_viewer_widget)
         else:
             self._current_view = "welcome"
             self._stacked_widget.setCurrentWidget(self.welcome_frame)
@@ -349,6 +373,9 @@ class MainWindow(QMainWindow):
         elif self._current_view == "global_search":
             self.setWindowTitle("全局搜索 - 配置文件编辑器")
             self._current_file_label.setText("全局搜索模式")
+        elif self._current_view == "document_viewer":
+            self.setWindowTitle("文档阅览 - 配置文件编辑器")
+            self._current_file_label.setText("文档阅览模式")
         else:
             self.setWindowTitle("配置文件编辑器")
             self._current_file_label.setText("未打开文件")
@@ -733,3 +760,15 @@ class MainWindow(QMainWindow):
     def _on_history_clicked(self):
         dialog = HistoryDialog(self)
         dialog.exec()
+
+    def _on_doc_viewer_clicked(self):
+        if self._is_modified:
+            if not self._confirm_save_changes():
+                return
+
+        if GlobalState.root_directory:
+            self._document_viewer_widget.set_default_path(GlobalState.root_directory)
+
+        self._current_view = "document_viewer"
+        self._update_ui_state()
+        self.statusBar().showMessage("文档阅览模式")
