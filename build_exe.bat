@@ -200,6 +200,7 @@ cd /d "%SCRIPT_DIR%"
     --windowed ^
     --name "配置文件编辑器" ^
     --clean ^
+    --runtime-hook "%SCRIPT_DIR%runtime_hook.py" ^
     --hidden-import=PyQt6 ^
     --hidden-import=PyQt6.QtCore ^
     --hidden-import=PyQt6.QtGui ^

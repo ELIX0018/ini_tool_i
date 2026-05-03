@@ -1,7 +1,12 @@
 ======================================== 
 配置文件编辑器打包脚本开始执行 
-开始时间: 周日 2026/05/03 19:01:22.41 
+开始时间: 周日 2026/05/03 21:20:37.24 
 ======================================== 
  
 [INFO] 检查Python环境... 
-[ERROR] 未找到Python，请先安装Python并添加到PATH 
+[INFO] 尝试查找 Python 命令... 
+[INFO] 找到 Python: C:\Users\lgf\AppData\Local\Microsoft\WindowsApps\python.exe 
+[INFO] 检测Python版本... 
+[INFO] Python版本:  
+[INFO] 检查pip... 
+[ERROR] pip不可用 

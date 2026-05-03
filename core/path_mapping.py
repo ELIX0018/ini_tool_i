@@ -20,8 +20,16 @@ class PathMappingManager:
     @classmethod
     def _log(cls, message: str):
         if cls._debug_enabled:
-            print(f"[PathMapping] {message}", flush=True)
-            sys.stdout.flush()
+            if sys.stdout is not None:
+                try:
+                    print(f"[PathMapping] {message}", flush=True)
+                except (AttributeError, IOError):
+                    pass
+            if sys.stdout is not None:
+                try:
+                    sys.stdout.flush()
+                except (AttributeError, IOError):
+                    pass
 
     def _load_mappings(self):
         self._log(f"正在从配置文件加载映射规则: {self._config_file}")
