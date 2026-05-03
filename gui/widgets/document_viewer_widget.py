@@ -59,13 +59,13 @@ class DocumentScanner(QObject):
             scan_target = parent_dir if parent_dir != scan_path else scan_path
 
             all_files = []
-            for root, dirs, files in os.walk(scan_target):
-                if self._is_cancelled:
-                    break
-                for file_name in files:
-                    file_path = Path(root) / file_name
-                    if file_path.suffix.lower() in self.DOCUMENT_EXTENSIONS:
-                        all_files.append(str(file_path))
+            if scan_target.exists() and scan_target.is_dir():
+                for item in scan_target.iterdir():
+                    if self._is_cancelled:
+                        break
+                    if item.is_file():
+                        if item.suffix.lower() in self.DOCUMENT_EXTENSIONS:
+                            all_files.append(str(item))
 
             total_files = len(all_files)
             found_count = 0
