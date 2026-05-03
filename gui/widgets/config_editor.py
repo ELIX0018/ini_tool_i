@@ -15,8 +15,16 @@ from gui.state import GlobalState
 
 
 def _log(message: str):
-    print(f"[ConfigEditor] {message}", flush=True)
-    sys.stdout.flush()
+    if sys.stdout is not None:
+        try:
+            print(f"[ConfigEditor] {message}", flush=True)
+        except (AttributeError, IOError):
+            pass
+    if sys.stdout is not None:
+        try:
+            sys.stdout.flush()
+        except (AttributeError, IOError):
+            pass
 
 
 class PathEditComboBox(QComboBox):
