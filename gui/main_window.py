@@ -9,11 +9,12 @@ from PyQt6.QtGui import QAction, QIcon, QFont
 from pathlib import Path
 from typing import Optional
 
-from core import ConfigManager
+from core import ConfigManager, HistoryManager, FileChangeRecord, OperationType
 from gui.widgets import (
     ConfigEditorWidget, PathMappingDialog,
     DiffEditorWidget, FolderComparisonWidget, FileComparisonDialog,
-    BatchModifyDialog, GlobalSearchWidget
+    BatchModifyDialog, GlobalSearchWidget, HistoryDialog,
+    DocumentViewerWidget
 )
 from gui.state import GlobalState
 
@@ -125,6 +126,40 @@ class MainWindow(QMainWindow):
         self.batch_modify_btn.clicked.connect(self._on_batch_modify_clicked)
         btn_layout.addWidget(self.batch_modify_btn)
 
+        self.history_btn = QPushButton("修改历史")
+        self.history_btn.setMinimumSize(140, 60)
+        self.history_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.history_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #607D8B;
+                color: white;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #546E7A;
+            }
+        """)
+        self.history_btn.clicked.connect(self._on_history_clicked)
+        btn_layout.addWidget(self.history_btn)
+
+        self.doc_viewer_btn = QPushButton("文档阅览")
+        self.doc_viewer_btn.setMinimumSize(140, 60)
+        self.doc_viewer_btn.setFont(QFont("Microsoft YaHei", 11))
+        self.doc_viewer_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #00BCD4;
+                color: white;
+                border-radius: 8px;
+                padding: 10px;
+            }
+            QPushButton:hover {
+                background-color: #0097A7;
+            }
+        """)
+        self.doc_viewer_btn.clicked.connect(self._on_doc_viewer_clicked)
+        btn_layout.addWidget(self.doc_viewer_btn)
+
         welcome_layout.addLayout(btn_layout)
         welcome_layout.addStretch()
 
@@ -142,6 +177,9 @@ class MainWindow(QMainWindow):
 
         self._global_search_widget = GlobalSearchWidget()
         self._stacked_widget.addWidget(self._global_search_widget)
+
+        self._document_viewer_widget = DocumentViewerWidget()
+        self._stacked_widget.addWidget(self._document_viewer_widget)
 
         main_layout.addWidget(self._stacked_widget)
 
@@ -209,6 +247,13 @@ class MainWindow(QMainWindow):
 
         help_menu = menu_bar.addMenu("帮助(&H)")
 
+        self.history_action = QAction("修改历史(&H)", self)
+        self.history_action.setShortcut("Ctrl+Alt+H")
+        self.history_action.triggered.connect(self._on_history_clicked)
+        help_menu.addAction(self.history_action)
+
+        help_menu.addSeparator()
+
         about_action = QAction("关于(&A)", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -250,6 +295,13 @@ class MainWindow(QMainWindow):
 
         toolbar.addSeparator()
 
+        self.history_action_toolbar = QAction("修改历史", self)
+        self.history_action_toolbar.setShortcut("Ctrl+Alt+H")
+        self.history_action_toolbar.triggered.connect(self._on_history_clicked)
+        toolbar.addAction(self.history_action_toolbar)
+
+        toolbar.addSeparator()
+
         self.go_home_action = QAction("首页", self)
         self.go_home_action.setShortcut("Ctrl+H")
         self.go_home_action.triggered.connect(self._go_back_to_welcome)
@@ -268,6 +320,7 @@ class MainWindow(QMainWindow):
         self._folder_comparison_widget.open_file_comparison.connect(self._open_file_comparison)
         self._diff_editor_widget.content_changed.connect(self._on_diff_content_changed)
         self._global_search_widget.go_back_requested.connect(self._go_back_to_welcome)
+        self._document_viewer_widget.go_back_requested.connect(self._go_back_to_welcome)
 
     def _update_ui_state(self):
         has_file = self._config_manager.current_file is not None
@@ -281,6 +334,8 @@ class MainWindow(QMainWindow):
             self._stacked_widget.setCurrentWidget(self._diff_editor_widget)
         elif self._current_view == "global_search":
             self._stacked_widget.setCurrentWidget(self._global_search_widget)
+        elif self._current_view == "document_viewer":
+            self._stacked_widget.setCurrentWidget(self._document_viewer_widget)
         else:
             self._current_view = "welcome"
             self._stacked_widget.setCurrentWidget(self.welcome_frame)
@@ -318,6 +373,9 @@ class MainWindow(QMainWindow):
         elif self._current_view == "global_search":
             self.setWindowTitle("全局搜索 - 配置文件编辑器")
             self._current_file_label.setText("全局搜索模式")
+        elif self._current_view == "document_viewer":
+            self.setWindowTitle("文档阅览 - 配置文件编辑器")
+            self._current_file_label.setText("文档阅览模式")
         else:
             self.setWindowTitle("配置文件编辑器")
             self._current_file_label.setText("未打开文件")
@@ -377,6 +435,15 @@ class MainWindow(QMainWindow):
         if not self._config_manager.current_file:
             return False
 
+        file_path = self._config_manager.current_file
+        original_content = ""
+        
+        try:
+            with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
+                original_content = f.read()
+        except Exception:
+            original_content = ""
+
         try:
             modified_data = self.editor_widget.get_modified_data()
             for section, key_values in modified_data.items():
@@ -384,6 +451,26 @@ class MainWindow(QMainWindow):
                     self._config_manager.update_value(section, key, value)
 
             self._config_manager.save_changes()
+            
+            try:
+                with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
+                    modified_content = f.read()
+                
+                if original_content != modified_content:
+                    history_manager = HistoryManager()
+                    file_change = FileChangeRecord(
+                        file_path=file_path,
+                        original_content=original_content,
+                        modified_content=modified_content
+                    )
+                    history_manager.create_record(
+                        operation_type=OperationType.SAVE,
+                        description=f"保存文件: {Path(file_path).name}",
+                        file_changes=[file_change]
+                    )
+            except Exception:
+                pass
+
             self._is_modified = False
             self.editor_widget.clear_modified_flags()
             self._update_ui_state()
@@ -669,3 +756,19 @@ class MainWindow(QMainWindow):
         self._current_view = "global_search"
         self._update_ui_state()
         self.statusBar().showMessage("全局搜索模式")
+
+    def _on_history_clicked(self):
+        dialog = HistoryDialog(self)
+        dialog.exec()
+
+    def _on_doc_viewer_clicked(self):
+        if self._is_modified:
+            if not self._confirm_save_changes():
+                return
+
+        if GlobalState.root_directory:
+            self._document_viewer_widget.set_default_path(GlobalState.root_directory)
+
+        self._current_view = "document_viewer"
+        self._update_ui_state()
+        self.statusBar().showMessage("文档阅览模式")
